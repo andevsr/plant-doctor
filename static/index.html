@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Plant Doctor — Gemma 4 on Cerebras</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: system-ui, sans-serif; background: #0b0d11; color: #f2f4f7;
+      display: flex; flex-direction: column; align-items: center; gap: 20px; padding: 28px;
+    }
+    h1 { font-size: 1.9rem; font-weight: 700; margin: 0; letter-spacing: -.01em; }
+    .feed { width: 460px; max-width: 92vw; }
+    video, #sampleView { width: 460px; max-width: 92vw; border-radius: 14px; background: #000; display: block; }
+    video { transform: scaleX(-1); }
+    #sampleView { display: none; }
+
+    #metrics {
+      display: flex; gap: 28px; align-items: center; flex-wrap: wrap; background: #14171d;
+      border: 1px solid #2a2e37; border-radius: 99px; padding: 12px 26px; font-size: 1rem;
+    }
+    #metrics .stat { display: flex; align-items: baseline; gap: 8px; }
+    #metrics .num { font-size: 1.7rem; font-weight: 800; }
+    #metrics .num.live { color: #58d68d; }
+    #metrics .num.sim { color: #e9b04a; }
+    #metrics .unit { color: #98a1b0; }
+    #metrics label, #metrics .mute { cursor: pointer; color: #9fd6bb; user-select: none; font-weight: 600; }
+
+    #panels { display: flex; gap: 24px; flex-wrap: wrap; justify-content: center; }
+    .panel { width: 460px; max-width: 94vw; }
+    .phead { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.25rem; margin-bottom: 12px; }
+    .dot { width: 14px; height: 14px; border-radius: 99px; }
+    .live .dot { background: #2ecc71; box-shadow: 0 0 12px #2ecc7188; }
+    .slow .dot { background: #e9b04a; }
+    .badge {
+      font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; font-weight: 800;
+      padding: 3px 9px; border-radius: 99px; background: #4a370f; color: #f6cd7a; border: 1px solid #7a591a;
+    }
+
+    .banner { border-radius: 16px; padding: 24px 26px; }
+    .live .banner { background: linear-gradient(135deg,#1d3a2b,#143018); border: 2px solid #34804f; }
+    .slow .banner { background: linear-gradient(135deg,#2e2718,#241d12); border: 2px solid #6b562e; }
+    .decision { font-size: 2.3rem; font-weight: 900; margin: 0 0 10px; line-height: 1.1; }
+    .narration { font-size: 1.35rem; color: #d8f0e2; line-height: 1.4; margin: 0; min-height: 2.6em; }
+    .slow .narration { color: #f0e4c8; }
+    .meta { margin-top: 14px; font-size: 1rem; font-weight: 600; }
+    .live .meta { color: #9fd6bb; }
+    .slow .meta { color: #d8bd7e; }
+
+    .cards { display: grid; gap: 12px; margin-top: 14px; }
+    .card { background: #1a1d24; border: 1px solid #2f343d; border-radius: 14px; padding: 16px 18px; }
+    .card.flag { border-color: #d6a23a; box-shadow: 0 0 0 2px #d6a23a44; }
+    .card .name { font-size: .85rem; letter-spacing: .05em; text-transform: uppercase; color: #98a1b0; font-weight: 700; }
+    .card .label { font-size: 1.4rem; font-weight: 800; margin: 3px 0 5px; }
+    .card .assessment { color: #cfd5de; line-height: 1.4; margin: 0; font-size: 1.08rem; }
+    .card .lat { float: right; font-size: .9rem; color: #828b99; font-weight: 700; }
+
+    #status { font-size: 1rem; color: #828b99; }
+
+    #analyzeBtn {
+      margin-top: 14px; width: 460px; max-width: 92vw; padding: 16px; font-size: 1.3rem;
+      font-weight: 800; color: #06210f; background: #2ecc71; border: none; border-radius: 14px;
+      cursor: pointer; transition: background .15s, opacity .15s;
+    }
+    #analyzeBtn:hover { background: #36e07f; }
+    #analyzeBtn:disabled { opacity: .55; cursor: default; }
+  </style>
+</head>
+<body>
+  <h1>🪴 Plant Doctor — Gemma 4 on Cerebras</h1>
+
+  <div id="metrics">
+    <div class="stat"><span class="num live" id="liveDps">0.0</span><span class="unit">live decisions/s</span></div>
+    <div class="stat"><span class="num sim" id="slowDps">0.0</span><span class="unit">simulated decisions/s</span></div>
+    <div class="stat"><span class="num" id="latency">—</span><span class="unit">ms latest (live)</span></div>
+    <label><input type="checkbox" id="simToggle" checked /> Simulate GPU speed</label>
+    <div class="mute" id="mute" title="Toggle voice">🔊 voice on</div>
+  </div>
+
+  <div class="feed">
+    <video id="video" autoplay playsinline muted></video>
+    <img id="sampleView" alt="sample frame" />
+    <button id="analyzeBtn" disabled>Analyze frame</button>
+  </div>
+
+  <div id="panels">
+    <div class="panel live">
+      <div class="phead"><span class="dot"></span> Cerebras (live)</div>
+      <div class="banner">
+        <p class="decision" id="live-decision">Starting…</p>
+        <p class="narration" id="live-narration">Point the camera at a houseplant.</p>
+        <div class="meta" id="live-meta"></div>
+      </div>
+      <div class="cards" id="live-cards"></div>
+    </div>
+
+    <div class="panel slow" id="slowPanel">
+      <div class="phead"><span class="dot"></span> GPU baseline <span class="badge">simulated</span></div>
+      <div class="banner">
+        <p class="decision" id="slow-decision">—</p>
+        <p class="narration" id="slow-narration">Throttled to ~100 tokens/sec for comparison.</p>
+        <div class="meta" id="slow-meta"></div>
+      </div>
+      <div class="cards" id="slow-cards"></div>
+    </div>
+  </div>
+
+  <div id="status">Space = pause/resume</div>
+  <canvas id="canvas" hidden></canvas>
+
+  <script>
+    const video = document.getElementById("video");
+    const sampleView = document.getElementById("sampleView");
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    const statusEl = document.getElementById("status");
+    const latencyEl = document.getElementById("latency");
+    const liveDpsEl = document.getElementById("liveDps");
+    const slowDpsEl = document.getElementById("slowDps");
+    const muteEl = document.getElementById("mute");
+    const simToggle = document.getElementById("simToggle");
+    const slowPanel = document.getElementById("slowPanel");
+    const analyzeBtn = document.getElementById("analyzeBtn");
+
+    const MAX_SIDE = 512;
+    const JPEG_QUALITY = 0.7;
+    const DPS_WINDOW_MS = 5000;
+    const SIM_TOKENS_PER_SEC = 100;
+    const SIM_MIN_MS = 2000, SIM_MAX_MS = 3000;
+
+    let inFlight = false;
+    let source = "camera";            // "camera" | "samples"
+
+    // --- Web Speech (live side only) ---
+    let voiceOn = true;
+    let lastSpokenDecision = null;
+    muteEl.addEventListener("click", () => {
+      voiceOn = !voiceOn;
+      muteEl.textContent = voiceOn ? "🔊 voice on" : "🔇 voice off";
+      if (!voiceOn) window.speechSynthesis.cancel();
+    });
+    function speak(text) {
+      if (!voiceOn || !text || !("speechSynthesis" in window)) return;
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+    }
+
+    // --- Comparison toggle ---
+    let comparisonOn = true;
+    simToggle.addEventListener("change", () => {
+      comparisonOn = simToggle.checked;
+      slowPanel.style.display = comparisonOn ? "" : "none";
+    });
+
+    // --- Trigger a single analysis (button or Space) ---
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "Space") { e.preventDefault(); runOnce(); }
+    });
+
+    // --- Rolling rate meters ---
+    function makeRate(el) {
+      let times = [];
+      return () => {
+        const now = performance.now();
+        times.push(now);
+        times = times.filter(t => now - t <= DPS_WINDOW_MS);
+        el.textContent = (times.length / (DPS_WINDOW_MS / 1000)).toFixed(1);
+      };
+    }
+    const tickLiveRate = makeRate(liveDpsEl);
+    const tickSlowRate = makeRate(slowDpsEl);
+
+    // --- Source setup: webcam, else sample folder ---
+    let sampleImgs = [];
+    let sampleIdx = 0;
+
+    async function setupSamples() {
+      source = "samples";
+      video.style.display = "none";
+      sampleView.style.display = "block";
+      try {
+        const list = await (await fetch("/samples")).json();
+        const urls = list.images || [];
+        if (urls.length === 0) {
+          document.getElementById("live-decision").textContent = "No camera, no samples";
+          document.getElementById("live-narration").textContent =
+            "Add images to static/samples/ and reload.";
+          return false;
+        }
+        sampleImgs = await Promise.all(urls.map(u => new Promise((res) => {
+          const img = new Image();
+          img.onload = () => res(img);
+          img.onerror = () => res(null);
+          img.src = u;
+        })));
+        sampleImgs = sampleImgs.filter(Boolean);
+        return sampleImgs.length > 0;
+      } catch (e) {
+        document.getElementById("live-narration").textContent = "Sample load failed: " + e;
+        return false;
+      }
+    }
+
+    async function start() {
+      let ok = false;
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        video.srcObject = stream;
+        await video.play();
+        ok = true;
+        document.getElementById("live-decision").textContent = "Ready";
+      } catch (e) {
+        statusEl.textContent = "Webcam unavailable — using sample images";
+        ok = await setupSamples();
+        if (ok) document.getElementById("live-decision").textContent = "Ready (samples)";
+      }
+      if (ok) {
+        analyzeBtn.disabled = false;
+        statusEl.textContent = 'Ready — click "Analyze frame" or press Space';
+      }
+    }
+
+    function captureFrame() {
+      let sw, sh, drawSrc;
+      if (source === "camera") {
+        sw = video.videoWidth; sh = video.videoHeight; drawSrc = video;
+      } else {
+        if (sampleImgs.length === 0) return null;
+        const img = sampleImgs[sampleIdx % sampleImgs.length];
+        sampleView.src = img.src;                 // show current sample
+        sampleIdx++;
+        sw = img.naturalWidth; sh = img.naturalHeight; drawSrc = img;
+      }
+      if (!sw || !sh) return null;
+      const scale = Math.min(1, MAX_SIDE / Math.max(sw, sh));
+      canvas.width = Math.round(sw * scale);
+      canvas.height = Math.round(sh * scale);
+      ctx.drawImage(drawSrc, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/jpeg", JPEG_QUALITY);
+    }
+
+    async function runOnce() {
+      if (inFlight) return;
+      const frame = captureFrame();
+      if (!frame) return;
+      inFlight = true;
+      analyzeBtn.disabled = true;
+      analyzeBtn.textContent = "Analyzing…";
+      try {
+        const resp = await fetch("/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ frame }),
+        });
+        onResult(await resp.json());
+      } catch (e) {
+        statusEl.textContent = "request failed: " + e;
+      } finally {
+        inFlight = false;
+        analyzeBtn.disabled = false;
+        analyzeBtn.textContent = "Analyze frame";
+      }
+    }
+    analyzeBtn.addEventListener("click", runOnce);
+
+    function pct(c) { return typeof c === "number" ? Math.round(c * 100) + "%" : "—"; }
+
+    function onResult(data) {
+      tickLiveRate();
+      latencyEl.textContent = data.total_ms ?? "—";
+      renderPanel("live", data);
+
+      const decision = data.final?.decision ?? "—";
+      if (decision !== lastSpokenDecision && decision !== "—" && decision !== "error") {
+        lastSpokenDecision = decision;
+        speak(data.final?.narration);
+      }
+
+      statusEl.textContent = `live total ${data.total_ms ?? "?"} ms • ${source} • click or Space to analyze again`;
+
+      if (comparisonOn) slowFeed(data);
+    }
+
+    function renderPanel(prefix, data, extraMeta) {
+      const { agents = [], final = {} } = data;
+      document.getElementById(prefix + "-decision").textContent = final.decision ?? "—";
+      document.getElementById(prefix + "-narration").textContent = final.narration ?? "";
+
+      const bits = [];
+      if (final.confidence != null) bits.push("confidence " + pct(final.confidence));
+      if (final.notes) bits.push("note: " + final.notes);
+      if (extraMeta) bits.unshift(extraMeta);
+      document.getElementById(prefix + "-meta").textContent = bits.join("  •  ");
+
+      document.getElementById(prefix + "-cards").innerHTML = agents.map(a => `
+        <div class="card ${a.flag ? "flag" : ""}">
+          <span class="lat">${a.latency_ms != null ? a.latency_ms + " ms" : ""}</span>
+          <div class="name">${a.name ?? ""}</div>
+          <div class="label">${a.label ?? "—"} <span style="font-weight:400;color:#98a1b0;font-size:.9rem">${pct(a.confidence)}</span></div>
+          <p class="assessment">${a.assessment ?? ""}</p>
+        </div>
+      `).join("");
+    }
+
+    // --- Simulated slow GPU: processes the LATEST result, lags, drops frames ---
+    let slowLatest = null;
+    let slowBusy = false;
+
+    function believableDelayMs(data) {
+      const chars = JSON.stringify({ a: data.agents, f: data.final }).length;
+      const tokens = chars / 4;
+      const ms = (tokens / SIM_TOKENS_PER_SEC) * 1000;
+      return Math.round(Math.min(SIM_MAX_MS, Math.max(SIM_MIN_MS, ms)));
+    }
+
+    function slowFeed(data) {
+      slowLatest = { data, receivedAt: performance.now() };
+      slowMaybeStart();
+    }
+
+    function slowMaybeStart() {
+      if (slowBusy || !slowLatest || !comparisonOn) return;
+      slowBusy = true;
+      const job = slowLatest;
+      const delay = believableDelayMs(job.data);
+      setTimeout(() => {
+        const lagSec = ((performance.now() - job.receivedAt) / 1000).toFixed(1);
+        const meta = `~${SIM_TOKENS_PER_SEC} tok/s • ${delay} ms (simulated) • ${lagSec}s behind live`;
+        renderPanel("slow", job.data, meta);
+        tickSlowRate();
+        slowBusy = false;
+        slowMaybeStart();
+      }, delay);
+    }
+
+    start();
+  </script>
+</body>
+</html>
