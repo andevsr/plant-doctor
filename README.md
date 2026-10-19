@@ -52,7 +52,6 @@ static/
   samples/             Drop-in images for the no-webcam fallback
 scripts/
   discover_model.py    Lists Cerebras models and resolves the Gemma 4 id
-test_call.py           One-shot vision smoke test (prints response + latency)
 reference.jpg          Symptom → cause → fix chart fed to the DiagnosisGuide agent
 ```
 
@@ -73,10 +72,9 @@ reference.jpg          Symptom → cause → fix chart fed to the DiagnosisGuide
    CEREBRAS_API_KEY=csk-your-key-here
    ```
 
-3. **(Optional) Verify connectivity** — resolve the model id and run a vision smoke test:
+3. **(Optional) Verify connectivity** — resolve the model id:
    ```bash
    uv run python scripts/discover_model.py
-   uv run python test_call.py
    ```
 
 4. **Start the server:**

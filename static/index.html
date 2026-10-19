@@ -267,6 +267,12 @@
 
     function pct(c) { return typeof c === "number" ? Math.round(c * 100) + "%" : "—"; }
 
+    function esc(value) {
+      return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[ch]);
+    }
+
     function onResult(data) {
       tickLiveRate();
       latencyEl.textContent = data.total_ms ?? "—";
@@ -294,14 +300,17 @@
       if (extraMeta) bits.unshift(extraMeta);
       document.getElementById(prefix + "-meta").textContent = bits.join("  •  ");
 
-      document.getElementById(prefix + "-cards").innerHTML = agents.map(a => `
-        <div class="card ${a.flag ? "flag" : ""}">
-          <span class="lat">${a.latency_ms != null ? a.latency_ms + " ms" : ""}</span>
-          <div class="name">${a.name ?? ""}</div>
-          <div class="label">${a.label ?? "—"} <span style="font-weight:400;color:#98a1b0;font-size:.9rem">${pct(a.confidence)}</span></div>
-          <p class="assessment">${a.assessment ?? ""}</p>
-        </div>
-      `).join("");
+      document.getElementById(prefix + "-cards").innerHTML = agents.map(a => {
+        const flagged = a.flag === true || a.flag === "true" || a.flag === 1;
+        return `
+          <div class="card ${flagged ? "flag" : ""}">
+            <span class="lat">${a.latency_ms != null ? esc(a.latency_ms) + " ms" : ""}</span>
+            <div class="name">${esc(a.name)}</div>
+            <div class="label">${esc(a.label ?? "—")} <span style="font-weight:400;color:#98a1b0;font-size:.9rem">${esc(pct(a.confidence))}</span></div>
+            <p class="assessment">${esc(a.assessment)}</p>
+          </div>
+        `;
+      }).join("");
     }
 
     // --- Simulated slow GPU: processes the LATEST result, lags, drops frames ---
